@@ -365,7 +365,15 @@ app.use((error, request, response, next) => {
 });
 
 async function startServer() {
-  await connectDatabase();
+  if (config.mongoUri) {
+    try {
+      await connectDatabase();
+    } catch (error) {
+      console.error('MongoDB connection failed; starting without database:', error.message);
+    }
+  } else {
+    console.warn('MongoDB connection skipped because MONGO_URI is not configured.');
+  }
   const server = app.listen(config.port, () => console.log(`JanSamvad backend listening on http://localhost:${config.port}`));
   const shutdown = async (signal) => {
     console.log(`${signal} received. Closing server.`);
@@ -379,6 +387,6 @@ async function startServer() {
 }
 
 startServer().catch((error) => {
-  console.error('MongoDB connection failed; backend did not start:', error.message);
+  console.error('Backend failed to start:', error.message);
   process.exitCode = 1;
 });
