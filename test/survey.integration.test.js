@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { config } from '../src/config.js';
 import { User } from '../src/models/User.js';
@@ -36,15 +37,15 @@ test('survey collection flow works from admin creation to public response queue'
   let surveyId;
 
   try {
-    const registeredResponse = await fetch(baseUrl + '/api/auth/register', {
+    const user = await User.create({ name: 'Survey Integration', email, passwordHash: await bcrypt.hash(password, 4), role: 'admin' });
+    userId = user._id;
+    const loginResponse = await fetch(baseUrl + '/api/auth/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Survey Integration', email, password }),
+      body: JSON.stringify({ email, password }),
     });
-    assert.equal(registeredResponse.status, 201);
-    const registered = await registeredResponse.json();
-    userId = registered.user.id;
-    const cookies = cookieHeader(registeredResponse);
+    assert.equal(loginResponse.status, 200);
+    const cookies = cookieHeader(loginResponse);
     assert.ok(cookies.includes('access_token='));
 
     const created = await jsonRequest('/api/admin/surveys', {
@@ -54,7 +55,7 @@ test('survey collection flow works from admin creation to public response queue'
         title: 'Integration survey',
         slug,
         description: 'Integration test survey',
-        location: 'Chandigarh',
+        location: 'Community area',
         fields: [
           { key: 'issue_type', label: 'Issue type', type: 'single_choice', required: true, options: ['Roads', 'Water'] },
           { key: 'description', label: 'Description', type: 'long_text', required: true, options: [] },

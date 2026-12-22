@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const required = ['JWT_ACCESS_SECRET'];
+if (process.env.NODE_ENV === 'production') required.push('MONGO_URI', 'ADMIN_EMAIL', 'ADMIN_PASSWORD');
 const missing = required.filter((key) => !process.env[key]);
 
 if (missing.length) {

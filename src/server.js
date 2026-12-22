@@ -9,8 +9,9 @@ import { User } from './models/User.js';
 import { Report } from './models/Report.js';
 import { Submission } from './models/Submission.js';
 import { Survey } from './models/Survey.js';
-import { login, logout, refresh, register, requireAdmin, requireAuth } from './auth.js';
-import { createSubmission, ensureDefaultSurvey, findPublicSurvey, normalizeSurveyFields, publicSurvey, validateAnswers } from './survey.js';
+import { login, logout, refresh, requireAdmin, requireAuth } from './auth.js';
+import { seedAdminFromEnvironment } from './adminSeed.js';
+import { createSubmission, findPublicSurvey, normalizeSurveyFields, publicSurvey, validateAnswers } from './survey.js';
 import { ensureWorkspace, workspaceMembers } from './workspace.js';
 import { MongoRateLimitStore } from './mongoRateLimitStore.js';
 import { AuditEvent } from './models/AuditEvent.js';
@@ -85,7 +86,7 @@ app.get('/readyz', (_request, response) => {
   response.status(ready ? 200 : 503).json({ ok: ready, database: ready ? 'connected' : 'disconnected' });
 });
 
-app.post('/api/auth/register', authLimiter, asyncHandler(register));
+app.post('/api/auth/register', (_request, response) => response.status(403).json({ message: 'Admin registration is disabled. Use the seeded administrator account.' }));
 app.post('/api/auth/login', authLimiter, asyncHandler(login));
 app.post('/api/auth/refresh', authLimiter, asyncHandler(refresh));
 app.post('/api/auth/logout', asyncHandler(logout));
@@ -116,7 +117,6 @@ app.post('/api/public/surveys/:slug/submissions', publicSubmissionLimiter, async
 
 app.get('/api/admin/surveys', requireAdmin, asyncHandler(async (request, response) => {
   const workspace = await ensureWorkspace(request.auth.user);
-  await ensureDefaultSurvey(request.auth.user._id, workspace._id);
   const surveys = await Survey.find({ workspaceId: workspace._id }).sort({ updatedAt: -1 }).lean();
   const counts = await Submission.aggregate([
     { $match: { surveyId: { $in: surveys.map((survey) => survey._id) } } },
@@ -132,19 +132,23 @@ app.get('/api/admin/surveys', requireAdmin, asyncHandler(async (request, respons
 }));
 
 app.post('/api/admin/surveys', requireAdmin, asyncHandler(async (request, response) => {
-  const { title, description = '', location = '', slug, fields = [] } = request.body || {};
+  const { title, description = '', location = '', slug, fields = [], status = 'draft' } = request.body || {};
   if (typeof title !== 'string' || typeof description !== 'string' || typeof location !== 'string' || (slug !== undefined && typeof slug !== 'string')) {
     return response.status(400).json({ message: 'Title, description, location, and slug must be text values.' });
   }
-  const normalizedSlug = String(slug || title || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-  if (!title || !normalizedSlug || !Array.isArray(fields) || !fields.length) return response.status(400).json({ message: 'Title, slug, and at least one question are required.' });
+  const normalizedTitle = title.trim();
+  const normalizedDescription = description.trim();
+  const normalizedLocation = location.trim();
+  const normalizedSlug = String(slug || normalizedTitle || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+  if (!normalizedTitle || !normalizedSlug || !Array.isArray(fields) || !fields.length) return response.status(400).json({ message: 'Title, slug, and at least one question are required.' });
+  if (!['draft', 'active'].includes(status)) return response.status(400).json({ message: 'Invalid survey status.' });
   if (await Survey.exists({ slug: normalizedSlug })) return response.status(409).json({ message: 'That survey link is already in use.' });
   const fieldValidation = normalizeSurveyFields(fields);
   if (fieldValidation.error) return response.status(400).json({ message: fieldValidation.error });
   const workspace = await ensureWorkspace(request.auth.user);
   let survey;
   try {
-    survey = await Survey.create({ ownerId: request.auth.user._id, workspaceId: workspace._id, title: String(title).trim(), slug: normalizedSlug, description, location, fields: fieldValidation.fields, status: 'draft' });
+    survey = await Survey.create({ ownerId: request.auth.user._id, workspaceId: workspace._id, title: normalizedTitle, slug: normalizedSlug, description: normalizedDescription, location: normalizedLocation, fields: fieldValidation.fields, status });
   } catch (error) {
     if (error?.code === 11000) return response.status(409).json({ message: 'That survey link is already in use.' });
     throw error;
@@ -198,6 +202,7 @@ app.get('/api/admin/surveys/:id/submissions', requireAdmin, asyncHandler(async (
     const search = request.query.q.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     query.$text = { $search: search.replaceAll('\\', '') };
   }
+  const totalQuery = { ...query };
   if (cursor) {
     const cursorCondition = { $or: [{ submittedAt: { $lt: cursor.submittedAt } }, { submittedAt: cursor.submittedAt, _id: { $lt: cursor.id } }] };
     if (query.$or) {
@@ -205,16 +210,16 @@ app.get('/api/admin/surveys/:id/submissions', requireAdmin, asyncHandler(async (
       delete query.$or;
     } else query.$or = cursorCondition.$or;
   }
-  const baseQuery = { ...query };
   if (cursor) {
     const submissions = await Submission.find(query).populate('assignedTo', 'name email').sort({ submittedAt: -1, _id: -1 }).limit(limit + 1).lean();
     const hasMore = submissions.length > limit;
     const visible = hasMore ? submissions.slice(0, limit) : submissions;
-    return response.json({ submissions: visible, total: null, page: null, pages: null, limit, nextCursor: hasMore ? encodeSubmissionCursor(visible[visible.length - 1]) : null });
+    const total = await Submission.countDocuments(totalQuery);
+    return response.json({ submissions: visible, total, page, pages: Math.max(Math.ceil(total / limit), 1), limit, nextCursor: hasMore ? encodeSubmissionCursor(visible[visible.length - 1]) : null });
   }
   const [submissions, total] = await Promise.all([
     Submission.find(query).populate('assignedTo', 'name email').sort({ submittedAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit + 1).lean(),
-    Submission.countDocuments(baseQuery),
+    Submission.countDocuments(totalQuery),
   ]);
   const hasMore = submissions.length > limit;
   const visible = hasMore ? submissions.slice(0, limit) : submissions;
@@ -368,13 +373,18 @@ async function startServer() {
   if (config.mongoUri) {
     try {
       await connectDatabase();
+      const adminSeed = await seedAdminFromEnvironment();
+      if (!adminSeed.configured && config.isProduction) throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD are required in production.');
+      if (adminSeed.configured) console.log(`${adminSeed.created ? 'Created' : 'Verified'} seeded admin: ${adminSeed.email}`);
     } catch (error) {
       console.error('MongoDB connection failed; starting without database:', error.message);
+      if (config.isProduction) throw error;
     }
   } else {
     console.warn('MongoDB connection skipped because MONGO_URI is not configured.');
+    if (config.isProduction) throw new Error('MONGO_URI is required in production.');
   }
-  const server = app.listen(config.port, () => console.log(`JanSamvad backend listening on http://localhost:${config.port}`));
+  const server = app.listen(config.port, () => console.log(`Backend listening on http://localhost:${config.port}`));
   const shutdown = async (signal) => {
     console.log(`${signal} received. Closing server.`);
     server.close(async () => {

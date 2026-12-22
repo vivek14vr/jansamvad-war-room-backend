@@ -1,11 +1,12 @@
 {
-  "name": "jansamvad-war-room-backend",
+  "name": "community-voice-backend",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "seed:admin": "node src/seedAdmin.js",
     "test": "node --test",
     "test:integration": "RUN_INTEGRATION=1 node --test test/auth.integration.test.js",
     "test:survey-integration": "RUN_INTEGRATION=1 node --test test/survey.integration.test.js",

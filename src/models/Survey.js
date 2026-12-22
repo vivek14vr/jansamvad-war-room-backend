@@ -21,7 +21,7 @@ const surveySchema = new mongoose.Schema(
     // Workspace scoping is enforced on every admin query.
     slug: { type: String, required: true, unique: true, trim: true, lowercase: true, index: true },
     description: { type: String, default: '', trim: true, maxlength: 500 },
-    location: { type: String, default: 'Chandigarh', trim: true, maxlength: 120 },
+    location: { type: String, default: 'Community area', trim: true, maxlength: 120 },
     status: { type: String, enum: ['draft', 'active', 'paused', 'closed'], default: 'draft', index: true },
     revision: { type: Number, default: 1, min: 1 },
     fields: { type: [questionSchema], default: [] },

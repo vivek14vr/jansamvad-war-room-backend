@@ -108,36 +108,6 @@ export async function requireAdmin(request, response, next) {
   });
 }
 
-export async function register(request, response) {
-  const { name, email, password } = request.body || {};
-  if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string' || !name.trim() || !email.trim() || password.length < 8) {
-    return response.status(400).json({ message: 'Name, email, and a password of at least 8 characters are required.' });
-  }
-  const normalizedEmail = email.toLowerCase().trim();
-  if (await User.exists({ email: normalizedEmail })) {
-    return response.status(409).json({ message: 'An account with this email already exists.' });
-  }
-  const passwordHash = await bcrypt.hash(password, 12);
-  let user;
-  try {
-    user = await User.create({ name: name.trim(), email: normalizedEmail, passwordHash });
-  } catch (error) {
-    if (error?.code === 11000) return response.status(409).json({ message: 'An account with this email already exists.' });
-    throw error;
-  }
-  let session;
-  try {
-    await ensureWorkspace(user);
-    session = await createAuthenticatedSession({ user, request, response });
-  } catch (error) {
-    await Session.deleteMany({ userId: user._id }).catch(() => {});
-    await User.deleteOne({ _id: user._id }).catch(() => {});
-    throw error;
-  }
-  void recordAuditEvent({ request, user, workspaceId: user.workspaceId, action: 'auth.register', entityType: 'User', entityId: user._id });
-  return response.status(201).json({ user: { id: user._id, name: user.name, email: user.email, role: user.role }, ...session });
-}
-
 export async function login(request, response) {
   const { email, password } = request.body || {};
   if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {

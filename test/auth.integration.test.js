@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { config } from '../src/config.js';
 import { User } from '../src/models/User.js';
@@ -23,16 +24,16 @@ test('auth lifecycle rotates and revokes refresh sessions', { skip: !integration
   let workspaceId;
 
   try {
-    const registerResponse = await fetch(baseUrl + '/api/auth/register', {
+    const user = await User.create({ name: 'Integration Test', email, passwordHash: await bcrypt.hash(password, 4), role: 'admin' });
+    userId = user._id;
+    const loginResponse = await fetch(baseUrl + '/api/auth/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Integration Test', email, password }),
+      body: JSON.stringify({ email, password }),
     });
-    assert.equal(registerResponse.status, 201);
-    const registered = await registerResponse.json();
-    userId = registered.user.id;
+    assert.equal(loginResponse.status, 200);
 
-    const initialCookies = cookieHeader(registerResponse);
+    const initialCookies = cookieHeader(loginResponse);
     assert.ok(initialCookies.includes('refresh_token='));
 
     const meResponse = await fetch(baseUrl + '/api/auth/me', { headers: { cookie: initialCookies } });
@@ -57,9 +58,9 @@ test('auth lifecycle rotates and revokes refresh sessions', { skip: !integration
     assert.equal(revokedMeResponse.status, 401);
 
     await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 5000 });
-    const user = await User.findById(userId).lean();
-    workspaceId = user?.workspaceId;
-    assert.ok(user);
+    const persistedUser = await User.findById(userId).lean();
+    workspaceId = persistedUser?.workspaceId;
+    assert.ok(persistedUser);
   } finally {
     if (mongoose.connection.readyState !== 1) await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 5000 });
     if (!userId) {

@@ -1,49 +1,9 @@
 import crypto from 'node:crypto';
 import { Survey } from './models/Survey.js';
 import { Submission } from './models/Submission.js';
-import { Workspace } from './models/Workspace.js';
-
-export const DEFAULT_SURVEY = {
-  title: 'Chandigarh public issues survey',
-  slug: 'chandigarh-issues',
-  description: 'Tell us what needs attention in your area. Your response helps the local team prioritise action.',
-  location: 'Chandigarh',
-  status: 'active',
-  fields: [
-    { key: 'issue_type', label: 'What needs attention?', type: 'single_choice', required: true, order: 1, options: ['Drinking water', 'Roads', 'Electricity', 'Sanitation', 'Healthcare', 'Other'] },
-    { key: 'description', label: 'Tell us what is happening', type: 'long_text', required: true, order: 2, options: [] },
-    { key: 'location', label: 'Where is this happening?', type: 'short_text', required: true, order: 3, options: [] },
-    { key: 'name', label: 'Your name (optional)', type: 'short_text', required: false, order: 4, options: [] },
-    { key: 'phone', label: 'Phone number (optional)', type: 'short_text', required: false, order: 5, options: [] },
-  ],
-};
-
-export async function ensureDefaultSurvey(ownerId = null, workspaceId = null) {
-  const survey = await Survey.findOne({ slug: DEFAULT_SURVEY.slug });
-  if (survey) {
-    // Legacy orphan surveys must be explicitly migrated; never let a request
-    // silently assign them to whichever admin happens to arrive first.
-    if (!survey.workspaceId) return null;
-    if (workspaceId && String(survey.workspaceId) !== String(workspaceId)) return null;
-    return survey;
-  }
-  // A public request must never create tenant-owned data. New workspaces can
-  // explicitly seed the default survey from an authenticated admin request.
-  if (!ownerId || !workspaceId) return null;
-  try {
-    return await Survey.create({ ...DEFAULT_SURVEY, ownerId, workspaceId });
-  } catch (error) {
-    if (error?.code === 11000) return Survey.findOne({ slug: DEFAULT_SURVEY.slug });
-    throw error;
-  }
-}
 
 export async function findPublicSurvey(slug) {
-  const survey = await Survey.findOne({
-    slug: String(slug || '').toLowerCase(),
-    status: 'active',
-    workspaceId: { $ne: null },
-  });
+  const survey = await Survey.findOne({ slug: String(slug || '').toLowerCase(), status: 'active', workspaceId: { $ne: null } });
   if (!survey) return null;
   const workspace = await Workspace.exists({ _id: survey.workspaceId, status: 'active' });
   return workspace ? survey : null;
