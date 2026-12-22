@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Survey } from './models/Survey.js';
 import { Submission } from './models/Submission.js';
+import { Workspace } from './models/Workspace.js';
 
 export async function findPublicSurvey(slug) {
   const survey = await Survey.findOne({ slug: String(slug || '').toLowerCase(), status: 'active', workspaceId: { $ne: null } });
